@@ -115,7 +115,7 @@ export default function InventoryPredictor() {
       result.dispose();
 
       // 4. Determine reorder suggestion (0.5 is the classification threshold)
-      const suggestion = value >= 0.5 ? "🔴 REORDER" : "✅ No Reorder";
+      const suggestion = value >= 0.5 ? " REORDER" : " No Reorder";
 
       return {
         ...product,
@@ -133,11 +133,7 @@ export default function InventoryPredictor() {
 
   return (
     <div style={{ padding: 20, fontFamily: "Arial, sans-serif" }}>
-      <h2>📊 Inventory Reorder Predictor Dashboard</h2>
-      <p>
-        **Goal:** Predict if a product needs reordering (1) or not (0) based on
-        **Inventory, Sales, and Lead Time**.
-      </p>
+      <h2>Inventory Reorder Predictor Dashboard</h2>
 
       <div
         style={{
@@ -210,7 +206,7 @@ export default function InventoryPredictor() {
                 style={{
                   ...tableCellStyle,
                   fontWeight: "bold",
-                  color: p.reorderPrediction === "🔴 REORDER" ? "red" : "green",
+                  color: p.reorderPrediction === " REORDER" ? "red" : "green",
                 }}
               >
                 {p.reorderPrediction}
