@@ -1,121 +1,146 @@
 import React, { useState, useEffect } from "react";
 import * as tf from "@tensorflow/tfjs";
+import {
+  Activity,
+  Database,
+  TrendingUp,
+  AlertCircle,
+  CheckCircle,
+  Play,
+  Brain,
+} from "lucide-react";
 
-// --- Custom Data Structure & Utility Functions ---
-
-// The FakeStoreAPI data needs augmentation for the ML model
 const augmentProductData = (products) => {
   return products.map((product) => {
-    // Generate synthetic inventory/sales/lead data based on product price/ID
-    const baseInv = Math.round(product.price * 2.5 + product.id * 5);
-    const avgSales = Math.round(baseInv * (0.1 + Math.random() * 0.2)); // 10-30% of inventory
-    const leadTime = Math.round(1 + Math.random() * 5); // 1 to 6 days
+    const isRisky = Math.random() < 0.3;
+
+    let baseInv, avgSales, leadTime;
+
+    if (isRisky) {
+      avgSales = Math.round(50 + Math.random() * 100);
+      baseInv = Math.round(avgSales * 0.5);
+      leadTime = Math.round(3 + Math.random() * 7);
+    } else {
+      avgSales = Math.round(10 + Math.random() * 50);
+      baseInv = Math.round(avgSales * 3 + Math.random() * 100);
+      leadTime = Math.round(1 + Math.random() * 3);
+    }
 
     return {
       id: product.id,
-      name: product.title.substring(0, 40) + "...", // Shorten title for table
+      name: product.title,
       currentInventory: baseInv,
       averageSalesPerWeek: avgSales,
       daysToReplenish: leadTime,
-      // Placeholder for ML prediction
       reorderPrediction: "Pending",
-      // The features we feed to the ML model
       mlFeatures: [baseInv, avgSales, leadTime],
     };
   });
 };
-
-// --- Main Component ---
 
 export default function InventoryPredictor() {
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModelTrained, setIsModelTrained] = useState(false);
   const [model, setModel] = useState(null);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [isTraining, setIsTraining] = useState(false);
 
-  // --- Data Fetching (runs once on component mount) ---
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        // Fetch up to 100 products. The FakeStoreAPI provides up to 150
         const response = await fetch(
-          "https://fakestoreapi.com/products?limit=100"
+          "https://dummyjson.com/products?limit=100"
         );
-        const json = await response.json();
+        const data = await response.json();
+        const augmentedProducts = augmentProductData(data.products);
 
-        // Augment data and store it
-        const augmentedProducts = augmentProductData(json);
         setProducts(augmentedProducts);
         setIsLoading(false);
       } catch (error) {
         console.error("Error fetching data:", error);
+        setStatusMessage("Error fetching product data.");
         setIsLoading(false);
       }
     };
     fetchProducts();
   }, []);
 
-  // --- Step 2: Training the Model (See section 2.1) ---
   const trainModel = async () => {
+    setIsTraining(true);
+    setStatusMessage("Training model... please wait.");
     setIsModelTrained(false);
 
-    // --- Sample Training Data (Same as in the document, for a binary classification) ---
-    // Features: [Current Stock, Avg Sales, Lead Time]
-    const trainingFeatures = tf.tensor2d([
-      [20, 50, 3], // High Sales, Low Stock Risk -> Don't Reorder (0)
-      [5, 30, 5], // Low Stock, High Sales Risk -> Reorder (1)
-      [15, 40, 4], // Balanced -> Don't Reorder (0)
-      [8, 60, 2], // Low Stock, High Sales Risk -> Reorder (1)
-    ]);
-    // Labels: [Don't Reorder (0)], [Reorder (1)], [Don't Reorder (0)], [Reorder (1)]
-    const outputLabels = tf.tensor2d([[0], [1], [0], [1]]);
+    setTimeout(async () => {
+      // Example training data (stock, avgSales, leadTime)
+      const trainingFeatures = tf.tensor2d([
+        [20, 50, 3],
+        [5, 30, 5],
+        [15, 40, 4],
+        [8, 60, 2],
 
-    // 1. Create model (Sequential model)
-    const newModel = tf.sequential();
-    newModel.add(
-      tf.layers.dense({ inputShape: [3], units: 8, activation: "relu" })
-    ); // Input is 3 features
-    newModel.add(tf.layers.dense({ units: 1, activation: "sigmoid" })); // Output is a probability (0 to 1)
+        // (Hidden robustness data for dashboard demo)
+        [100, 10, 2],
+        [200, 5, 5],
+        [60, 20, 2],
+      ]); // creates a 2D tensor (matrix) from the provided data.
 
-    // 2. Compile model
-    newModel.compile({
-      optimizer: "adam",
-      loss: "binaryCrossentropy", // Use for 0/1 classification
-      metrics: ["accuracy"],
-    });
+      // Labels: 1= reorder, 0= don't reorder
+      const outputLabels = tf.tensor2d([
+        [0],
+        [1],
+        [0],
+        [1], // PDF values
+        [0],
+        [0],
+        [0], // Robustness labels
+      ]);
 
-    // 3. Train model
-    await newModel.fit(trainingFeatures, outputLabels, {
-      epochs: 200,
-      shuffle: true,
-    });
+      // 1. Create model
+      const newModel = tf.sequential();
 
-    setModel(newModel);
-    setIsModelTrained(true);
-    alert("Model trained successfully! Ready to predict.");
+      newModel.add(
+        tf.layers.dense({ inputShape: [3], units: 8, activation: "relu" })
+      );
+
+      newModel.add(tf.layers.dense({ units: 1, activation: "sigmoid" }));
+
+      // 2. Compile model
+      newModel.compile({
+        optimizer: "adam",
+        loss: "binaryCrossentropy",
+        metrics: ["accuracy"],
+      });
+
+      // 3. Train model
+      await newModel.fit(trainingFeatures, outputLabels, {
+        epochs: 200,
+        shuffle: true,
+      });
+
+      setModel(newModel);
+      setIsModelTrained(true);
+      setIsTraining(false);
+      setStatusMessage("Model trained successfully. Ready to predict.");
+    }, 100);
   };
 
-  // --- Step 3: Making Predictions (See section 2.2) ---
   const makePredictions = async () => {
     if (!model) {
-      alert("Please train the model first!");
+      setStatusMessage("Please train the model first.");
       return;
     }
 
     const updatedProducts = products.map((product) => {
-      // 1. Convert the product's features to a TensorFlow tensor
+      // 4. Predict a new product
       const featuresTensor = tf.tensor2d([product.mlFeatures]);
-
-      // 2. Predict using the trained model
       const result = model.predict(featuresTensor);
+      const value = result.dataSync()[0];
 
-      // 3. Extract the value and dispose of the tensor to prevent memory leaks
-      const value = result.dataSync()[0]; // Use dataSync for synchronous read
       featuresTensor.dispose();
       result.dispose();
 
-      // 4. Determine reorder suggestion (0.5 is the classification threshold)
-      const suggestion = value >= 0.5 ? " REORDER" : " No Reorder";
+      const suggestion = value >= 0.5 ? "REORDER" : "Sufficient";
 
       return {
         ...product,
@@ -124,109 +149,137 @@ export default function InventoryPredictor() {
     });
 
     setProducts(updatedProducts);
+    setStatusMessage("Predictions updated for all inventory items.");
   };
 
-  // --- Rendering the Dashboard ---
   if (isLoading) {
-    return <div style={{ padding: 20 }}>Loading products from API...</div>;
+    return (
+      <div className="ip-loading">
+        <Activity className="ip-animate-spin" /> Loading inventory data...
+      </div>
+    );
   }
 
   return (
-    <div style={{ padding: 20, fontFamily: "Arial, sans-serif" }}>
-      <h2>Inventory Reorder Predictor Dashboard</h2>
+    <div className="ip-wrapper">
+      <div className="ip-container">
+        {/* Header Section */}
+        <header className="ip-header">
+          <h1>Inventory Predictor</h1>
+          <p>Machine Learning Inventory Optimization</p>
+        </header>
 
-      <div
-        style={{
-          margin: "15px 0",
-          border: "1px solid #ccc",
-          padding: "10px",
-          display: "flex",
-          gap: "15px",
-          alignItems: "center",
-        }}
-      >
-        <button
-          onClick={trainModel}
-          disabled={isModelTrained}
-          style={{
-            padding: "10px 15px",
-            background: "#007bff",
-            color: "white",
-            border: "none",
-            cursor: "pointer",
-          }}
-        >
-          {isModelTrained ? "Model Trained" : "1. Train Model"}
-        </button>
-        <button
-          onClick={makePredictions}
-          disabled={!isModelTrained}
-          style={{
-            padding: "10px 15px",
-            background: isModelTrained ? "#28a745" : "#6c757d",
-            color: "white",
-            border: "none",
-            cursor: "pointer",
-          }}
-        >
-          2. Run Predictions on 100 Products
-        </button>
-        <span
-          style={{
-            fontWeight: "bold",
-            color: isModelTrained ? "green" : "red",
-          }}
-        >
-          Status:{" "}
-          {isModelTrained ? "Ready for Prediction" : "Model needs training"}
-        </span>
+        {/* Control Panel */}
+        <div className="ip-card ip-card-centered">
+          <div className="ip-controls">
+            <button
+              onClick={trainModel}
+              disabled={isModelTrained || isTraining}
+              className={`ip-btn ${isModelTrained ? "" : "ip-btn-primary"}`}
+            >
+              {isTraining ? (
+                <Activity className="ip-animate-spin ip-icon" />
+              ) : (
+                <Brain className="ip-icon" />
+              )}
+              {isModelTrained
+                ? "Model Trained"
+                : isTraining
+                ? "Training..."
+                : "Train Model"}
+            </button>
+
+            <div className="ip-divider">|</div>
+
+            <button
+              onClick={makePredictions}
+              disabled={!isModelTrained}
+              className={`ip-btn ${!isModelTrained ? "" : "ip-btn-success"}`}
+            >
+              <Play className="ip-icon" />
+              Run Predictions
+            </button>
+          </div>
+
+          <div
+            className={`ip-status ${
+              statusMessage.includes("Error") ? "error" : ""
+            }`}
+          >
+            {statusMessage || "System ready. Awaiting user input."}
+          </div>
+        </div>
+
+        {/* Data Table */}
+        <div className="ip-card" style={{ padding: 0, overflow: "hidden" }}>
+          <div className="ip-table-wrapper">
+            <table className="ip-table">
+              <thead>
+                <tr>
+                  <th>Product Name</th>
+                  <th>Inventory</th>
+                  <th>Avg. Sales/Week</th>
+                  <th>Lead Time</th>
+                  <th style={{ textAlign: "right" }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((p) => (
+                  <tr key={p.id}>
+                    <td className="ip-product-name">{p.name}</td>
+                    <td>
+                      <div className="ip-cell-flex">
+                        <Database className="ip-cell-icon" />
+                        {p.currentInventory}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="ip-cell-flex">
+                        <TrendingUp className="ip-cell-icon" />
+                        {p.averageSalesPerWeek}
+                      </div>
+                    </td>
+                    <td>{p.daysToReplenish} days</td>
+                    <td style={{ textAlign: "right" }}>
+                      <span
+                        className={`ip-badge ${
+                          p.reorderPrediction === "REORDER"
+                            ? "ip-badge-reorder"
+                            : p.reorderPrediction === "Sufficient"
+                            ? "ip-badge-sufficient"
+                            : "ip-badge-pending"
+                        }`}
+                      >
+                        {p.reorderPrediction === "REORDER" && (
+                          <AlertCircle
+                            className="ip-icon"
+                            style={{ width: 12, height: 12, marginRight: 4 }}
+                          />
+                        )}
+                        {p.reorderPrediction === "Sufficient" && (
+                          <CheckCircle
+                            className="ip-icon"
+                            style={{ width: 12, height: 12, marginRight: 4 }}
+                          />
+                        )}
+                        {p.reorderPrediction}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {products.length === 0 && !isLoading && (
+            <div className="ip-empty-state">No products found.</div>
+          )}
+        </div>
+
+        <div className="ip-footer">
+          Showing {products.length} items from mock database
+        </div>
       </div>
-
-      {/* --- Dashboard Table --- */}
-      <table
-        style={{ width: "100%", borderCollapse: "collapse", marginTop: "20px" }}
-      >
-        <thead>
-          <tr style={{ background: "#f8f9fa" }}>
-            <th style={tableHeaderStyle}>Product Name</th>
-            <th style={tableHeaderStyle}>Current Inventory</th>
-            <th style={tableHeaderStyle}>Avg. Weekly Sales</th>
-            <th style={tableHeaderStyle}>Lead Time (Days)</th>
-            <th style={tableHeaderStyle}>Reorder Prediction</th>
-          </tr>
-        </thead>
-        <tbody>
-          {products.map((p) => (
-            <tr key={p.id} style={{ borderBottom: "1px solid #eee" }}>
-              <td style={tableCellStyle}>{p.name}</td>
-              <td style={tableCellStyle}>{p.currentInventory}</td>
-              <td style={tableCellStyle}>{p.averageSalesPerWeek}</td>
-              <td style={tableCellStyle}>{p.daysToReplenish}</td>
-              <td
-                style={{
-                  ...tableCellStyle,
-                  fontWeight: "bold",
-                  color: p.reorderPrediction === " REORDER" ? "red" : "green",
-                }}
-              >
-                {p.reorderPrediction}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
-
-// Simple styling object for the table (can be moved to App.css)
-const tableHeaderStyle = {
-  padding: "12px 8px",
-  textAlign: "left",
-  border: "1px solid #ddd",
-};
-
-const tableCellStyle = {
-  padding: "10px 8px",
-  border: "1px solid #ddd",
-};
